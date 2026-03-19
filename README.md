@@ -1,38 +1,63 @@
-# AI PR Reviewer & Summarizer
+# PR-Solver 🤖
 
-An AI-powered GitHub Action that automatically reviews pull requests, posts inline comments with severity tags, scores PR health, and sends Slack notifications.
+An AI-powered GitHub Action that automatically reviews pull requests, tags issues by severity, scores PR health, and sends Slack notifications.
 
-Built on top of the original [openai-pr-reviewer](https://github.com/x86nick/openai-pr-reviewer) concept, redesigned with the following improvements:
-
-## What's New
-
-### 1. Multi-Provider AI Support
-Switch between OpenAI and Anthropic Claude by setting `ai_provider: anthropic` in your workflow. The AI client is abstracted behind a clean interface — adding new providers is straightforward.
-
-### 2. Severity-Tagged Review Comments
-Every inline review comment is now prefixed with a severity label:
-- 🔴 **Critical** — bugs, security issues, breaking changes
-- 🟡 **Warning** — code smells, performance issues, risky patterns
-- 💡 **Suggestion** — improvements, style, best practices
-- ✅ **LGTM** — patch looks good
-
-### 3. PR Health Score
-When `pr_score_enabled: true`, the bot scores the PR from 0–100 based on code quality, test coverage, complexity, documentation, error handling, and security. The score appears in the summary comment with a color-coded badge.
-
-### 4. Slack Notifications
-Set `SLACK_WEBHOOK_URL` as a GitHub secret and the bot will post a formatted summary to your Slack channel after every review, including the PR link, author, summary, and score.
-
-### 5. Exponential Backoff Retry
-API retries now use exponential backoff (1s → 2s → 4s → 8s...) instead of immediate retries, reducing rate-limit errors under load.
+Supports **OpenAI GPT** and **Anthropic Claude** out of the box.
 
 ---
 
-## Usage
+## What it does
 
-Add this file to your repo at `.github/workflows/ai-review.yml`:
+When someone opens a pull request in your repo, PR-Solver:
+
+- Reads every changed file and diff
+- Posts a high-level **summary comment** on the PR
+- Leaves **inline review comments** on specific lines, each tagged with a severity level
+- Generates **release notes** and updates the PR description automatically
+- Gives the PR a **health score from 0 to 100**
+- Sends a **Slack notification** with the summary and score
+
+---
+
+## Severity Tags
+
+Every inline comment is labeled so you know exactly how serious it is:
+
+| Tag | Meaning |
+|-----|---------|
+| 🔴 **Critical** | Bug, security issue, or breaking change |
+| 🟡 **Warning** | Code smell, performance issue, or risky pattern |
+| 💡 **Suggestion** | Improvement, style, or best practice |
+| ✅ **LGTM** | Patch looks correct |
+
+---
+
+## PR Health Score
+
+After reviewing, the bot scores the PR from **0 to 100** based on:
+
+- Code quality and clarity
+- Test coverage
+- Complexity and size
+- Documentation and comments
+- Error handling
+- Security considerations
+
+The score appears in the summary comment with a color badge:
+- 🟢 80–100 — Great PR
+- 🟡 50–79 — Needs some work
+- 🔴 0–49 — Significant issues found
+
+---
+
+## Setup
+
+### Step 1 — Add this action to your repo
+
+Create `.github/workflows/pr-solver.yml` in any repo you want reviewed:
 
 ```yaml
-name: AI Code Review
+name: PR-Solver Code Review
 
 permissions:
   contents: read
@@ -51,56 +76,113 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: YOUR_GITHUB_USERNAME/ai-pr-reviewer@main
+      - uses: achalcipher/PR-solver@master
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
         with:
-          debug: false
           ai_provider: openai
           openai_model: gpt-4o-mini
           pr_score_enabled: true
           review_comment_lgtm: false
 ```
 
-## Secrets Required
+### Step 2 — Add your secrets
 
-| Secret | Required | Description |
-|--------|----------|-------------|
-| `GITHUB_TOKEN` | Yes | Auto-provided by GitHub Actions |
-| `OPENAI_API_KEY` | If using OpenAI | Get from [platform.openai.com](https://platform.openai.com) |
-| `ANTHROPIC_API_KEY` | If using Anthropic | Get from [console.anthropic.com](https://console.anthropic.com) |
-| `SLACK_WEBHOOK_URL` | Optional | Incoming webhook URL from Slack |
+Go to your repo → **Settings → Secrets and variables → Actions**
 
-## Configuration Inputs
+| Secret | Required | Where to get it |
+|--------|----------|-----------------|
+| `OPENAI_API_KEY` | Yes (if using OpenAI) | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) |
+| `ANTHROPIC_API_KEY` | Yes (if using Anthropic) | [console.anthropic.com](https://console.anthropic.com) |
+| `SLACK_WEBHOOK_URL` | Optional | Slack App → Incoming Webhooks |
+
+### Step 3 — Open a pull request
+
+That's it. Open any PR and the bot will review it automatically within ~30 seconds.
+
+---
+
+## Configuration
+
+All inputs are optional with sensible defaults.
 
 | Input | Default | Description |
 |-------|---------|-------------|
 | `ai_provider` | `openai` | `openai` or `anthropic` |
-| `openai_model` | `gpt-4o-mini` | Model name |
-| `openai_model_temperature` | `0.0` | Response randomness |
+| `openai_model` | `gpt-4o-mini` | Any model name supported by your provider |
+| `openai_model_temperature` | `0.0` | Response randomness (0 = deterministic) |
 | `openai_retries` | `5` | Max retries with exponential backoff |
+| `openai_timeout_ms` | `60000` | API call timeout in milliseconds |
 | `openai_concurrency_limit` | `4` | Max parallel API calls |
-| `pr_score_enabled` | `false` | Enable PR health score |
-| `review_comment_lgtm` | `false` | Post comments even when LGTM |
-| `max_files` | `60` | Max files to review (0 = unlimited) |
+| `pr_score_enabled` | `false` | Show PR health score in summary |
+| `review_comment_lgtm` | `false` | Post comments even when patch is LGTM |
+| `max_files` | `60` | Max files to review (0 = no limit) |
 | `debug` | `false` | Log AI messages in CI output |
 
-## Conversation with the Bot
+---
 
-Reply to any review comment or mention `@openai` at the start of a comment to continue the conversation with full diff context.
+## Using Anthropic Claude instead of OpenAI
 
-## Building
+```yaml
+- uses: achalcipher/PR-solver@master
+  env:
+    GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  with:
+    ai_provider: anthropic
+    openai_model: claude-3-5-sonnet-20241022
+    pr_score_enabled: true
+```
+
+---
+
+## Talking to the bot
+
+You can reply to any review comment the bot leaves, or mention `@openai` at the start of any comment on the PR to start a conversation. The bot will respond with full context of the diff.
+
+Example:
+```
+@openai Can you suggest a better way to handle this error?
+```
+
+---
+
+## Files ignored by default
+
+These file types are skipped automatically to avoid noise:
+
+- `dist/**`, `**/vendor/**`, `**/gen/**`
+- `*.lock`, `*.json`, `*.yaml`, `*.yml`
+- `*.md5sum`, `*.svg`, `*.png`
+
+You can override this with the `path_filters` input.
+
+---
+
+## Building locally
 
 ```bash
 npm install
-npm run build
-npm run package
+npm run build      # compiles TypeScript
+npm run package    # bundles into dist/index.js
+npm test           # runs unit tests
 ```
 
-The bundled output goes to `dist/index.js`.
+---
+
+## Tech Stack
+
+- TypeScript
+- GitHub Actions (`@actions/core`, `@actions/github`)
+- OpenAI Chat Completions API (native `fetch`, no SDK dependency)
+- Anthropic Messages API
+- Octokit for GitHub API calls
+- `p-limit` for concurrency control
+- `tiktoken` for token counting
+
+---
 
 ## License
 
